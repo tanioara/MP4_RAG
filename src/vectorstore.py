@@ -53,10 +53,14 @@ def upsert_chunks(chunks: list[dict], dense_vectors: list[list[float]]) -> None:
     """
     Upsert a list of chunks with their dense + sparse vectors.
     chunks and dense_vectors must be the same length and in the same order.
+
+    We send data to Qdrant in smaller batches because sending thousands of
+    chunks in one request can break the local Docker/Windows connection.
     """
     from .embedder import make_sparse_vector
 
     points = []
+
     for chunk, dense in zip(chunks, dense_vectors):
         sparse_indices, sparse_values = make_sparse_vector(chunk["text"])
 
@@ -71,21 +75,32 @@ def upsert_chunks(chunks: list[dict], dense_vectors: list[list[float]]) -> None:
                     ),
                 },
                 payload={
-                    "chunk_id":    chunk["chunk_id"],
-                    "article_id":  chunk["article_id"],
-                    "text":        chunk["text"],
-                    "title":       chunk["title"],
-                    "url":         chunk["url"],
-                    "source":      chunk["source"],
-                    "lang":        chunk["lang"],
-                    "published":   chunk["published"],
+                    "chunk_id": chunk["chunk_id"],
+                    "article_id": chunk["article_id"],
+                    "text": chunk["text"],
+                    "title": chunk["title"],
+                    "url": chunk["url"],
+                    "source": chunk["source"],
+                    "lang": chunk["lang"],
+                    "published": chunk["published"],
                     "chunk_index": chunk["chunk_index"],
                 },
             )
         )
 
-    client.upsert(collection_name=COLLECTION_NAME, points=points)
+    batch_size = 50
 
+    for start in range(0, len(points), batch_size):
+        batch = points[start:start + batch_size]
+
+        client.upsert(
+            collection_name=COLLECTION_NAME,
+            points=batch,
+            wait=True,
+            timeout=60,
+        )
+
+        print(f"[vectorstore] Upserted {start + len(batch)}/{len(points)} chunks")
 
 def hybrid_search(
     dense_vector: list[float],
@@ -128,9 +143,23 @@ def hybrid_search(
 
 
 def collection_stats() -> dict:
-    info = client.get_collection(COLLECTION_NAME)
-    return {
-        "vectors_count": info.vectors_count,
-        "points_count":  info.points_count,
-        "status":        str(info.status),
-    }
+    try:
+        info = client.get_collection(COLLECTION_NAME)
+
+        return {
+            "collection_name": COLLECTION_NAME,
+            "points_count": getattr(info, "points_count", None),
+            "vectors_count": getattr(info, "vectors_count", None),
+            "indexed_vectors_count": getattr(info, "indexed_vectors_count", None),
+            "status": str(getattr(info, "status", "unknown")),
+        }
+
+    except Exception as e:
+        return {
+            "collection_name": COLLECTION_NAME,
+            "points_count": None,
+            "vectors_count": None,
+            "indexed_vectors_count": None,
+            "status": "error",
+            "error": str(e),
+        }

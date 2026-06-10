@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NewsLens RAG Dashboard</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      font-family: Inter, Arial, sans-serif;
+    }
+
+    body {
+      margin: 0;
+      background: #f4f6fb;
+      color: #111827;
+    }
+
+    header {
+      background: linear-gradient(135deg, #111827, #312e81);
+      color: white;
+      padding: 36px 48px;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 42px;
+    }
+
+    header p {
+      max-width: 900px;
+      color: #d1d5db;
+      font-size: 18px;
+      line-height: 1.6;
+    }
+
+    .container {
+      padding: 28px 48px;
+    }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .tab-btn {
+      border: none;
+      padding: 13px 18px;
+      border-radius: 999px;
+      background: white;
+      cursor: pointer;
+      font-weight: 700;
+      box-shadow: 0 3px 12px rgba(0,0,0,0.06);
+    }
+
+    .tab-btn.active {
+      background: #4f46e5;
+      color: white;
+    }
+
+    .tab {
+      display: none;
+    }
+
+    .tab.active {
+      display: block;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 18px;
+      margin-bottom: 24px;
+    }
+
+    .card {
+      background: white;
+      border-radius: 20px;
+      padding: 22px;
+      box-shadow: 0 5px 18px rgba(0,0,0,0.06);
+      border: 1px solid #e5e7eb;
+    }
+
+    .metric {
+      font-size: 34px;
+      font-weight: 900;
+      margin-top: 8px;
+      color: #4f46e5;
+    }
+
+    textarea, input, select {
+      width: 100%;
+      padding: 14px;
+      border-radius: 14px;
+      border: 1px solid #d1d5db;
+      font-size: 15px;
+      background: white;
+    }
+
+    textarea {
+      min-height: 120px;
+      resize: vertical;
+    }
+
+    label {
+      font-weight: 800;
+      display: block;
+      margin-bottom: 8px;
+      margin-top: 14px;
+    }
+
+    button.primary {
+      background: #4f46e5;
+      color: white;
+      border: none;
+      padding: 14px 22px;
+      border-radius: 14px;
+      font-size: 16px;
+      font-weight: 800;
+      cursor: pointer;
+      margin-top: 18px;
+    }
+
+    button.secondary {
+      background: #111827;
+      color: white;
+      border: none;
+      padding: 12px 18px;
+      border-radius: 14px;
+      font-weight: 800;
+      cursor: pointer;
+      margin-top: 12px;
+    }
+
+    button:hover {
+      opacity: 0.92;
+    }
+
+    .answer {
+      background: #ffffff;
+      border-left: 6px solid #4f46e5;
+      padding: 20px;
+      border-radius: 18px;
+      line-height: 1.7;
+      margin-top: 18px;
+      white-space: pre-wrap;
+    }
+
+    .source {
+      background: #f9fafb;
+      border: 1px solid #e5e7eb;
+      border-left: 5px solid #10b981;
+      padding: 16px;
+      border-radius: 14px;
+      margin-top: 12px;
+    }
+
+    .source a {
+      color: #4f46e5;
+      font-weight: 800;
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-weight: 800;
+      margin-top: 10px;
+    }
+
+    .ok {
+      background: #dcfce7;
+      color: #166534;
+    }
+
+    .bad {
+      background: #fee2e2;
+      color: #991b1b;
+    }
+
+    .warn {
+      background: #fef3c7;
+      color: #92400e;
+    }
+
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 18px;
+    }
+
+    .step {
+      background: white;
+      padding: 22px;
+      border-radius: 20px;
+      border: 1px solid #e5e7eb;
+      box-shadow: 0 5px 18px rgba(0,0,0,0.06);
+      min-height: 170px;
+    }
+
+    .step .icon {
+      font-size: 34px;
+    }
+
+    pre {
+      background: #111827;
+      color: #e5e7eb;
+      padding: 18px;
+      border-radius: 16px;
+      overflow-x: auto;
+    }
+
+    .loading {
+      margin-top: 16px;
+      color: #4f46e5;
+      font-weight: 900;
+    }
+
+    .error {
+      background: #fee2e2;
+      color: #991b1b;
+      padding: 16px;
+      border-radius: 14px;
+      margin-top: 16px;
+      white-space: pre-wrap;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <h1>🧠 NewsLens RAG Dashboard</h1>
+    <p>
+      A graphical interface for a RAG-based news assistant using Python, FastAPI,
+      Gemini and Qdrant Vector Database. Ask questions, check claims, inspect sources
+      and demonstrate the full RAG pipeline.
+    </p>
+  </header>
+
+  <div class="container">
+    <div class="tabs">
+      <button class="tab-btn active" onclick="openTab('dashboard')">📊 Dashboard</button>
+      <button class="tab-btn" onclick="openTab('ask')">💬 Ask NewsLens</button>
+      <button class="tab-btn" onclick="openTab('claim')">🧾 Claim Checker</button>
+      <button class="tab-btn" onclick="openTab('pipeline')">🧩 RAG Pipeline</button>
+      <button class="tab-btn" onclick="openTab('admin')">⚙️ Admin</button>
+    </div>
+
+    <section id="dashboard" class="tab active">
+      <div class="grid">
+        <div class="card">
+          <h3>Backend status</h3>
+          <div id="backendStatus" class="metric">...</div>
+        </div>
+
+        <div class="card">
+          <h3>Vector Database</h3>
+          <div class="metric">Qdrant</div>
+        </div>
+
+        <div class="card">
+          <h3>Collection</h3>
+          <div class="metric">news</div>
+        </div>
+
+        <div class="card">
+          <h3>Stored chunks</h3>
+          <div id="chunksCount" class="metric">...</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>What does this application do?</h2>
+        <p>
+          NewsLens collects news articles from RSS feeds and NewsAPI, splits them into chunks,
+          transforms them into dense and sparse vectors, stores them in Qdrant, then retrieves
+          relevant chunks when the user asks a question.
+        </p>
+        <p>
+          The answer is generated by Gemini using retrieved context, which makes this a
+          Retrieval-Augmented Generation application, not a simple chatbot.
+        </p>
+
+        <button class="secondary" onclick="loadStatus()">Refresh status</button>
+        <pre id="statsJson"></pre>
+      </div>
+    </section>
+
+    <section id="ask" class="tab">
+      <div class="card">
+        <h2>Ask a question about the news</h2>
+
+        <label>Your question</label>
+        <textarea id="queryText" placeholder="Example: What are the main recent technology news?"></textarea>
+
+        <div class="row">
+          <div>
+            <label>Language filter</label>
+            <select id="lang">
+              <option value="">All</option>
+              <option value="en">English</option>
+              <option value="ro">Romanian</option>
+            </select>
+          </div>
+
+          <div>
+            <label>Top K</label>
+            <input id="topK" type="number" min="1" max="10" value="5" />
+          </div>
+
+          <div>
+            <label>Use HyDE</label>
+            <select id="useHyde">
+              <option value="true">Yes</option>
+              <option value="false">No</option>
+            </select>
+          </div>
+        </div>
+
+        <label>Optional source filter</label>
+        <input id="source" placeholder="Example: BBC News, Digi24, TechCrunch" />
+
+        <button class="primary" onclick="askQuestion()">Ask NewsLens</button>
+
+        <div id="queryLoading" class="loading"></div>
+        <div id="queryError" class="error" style="display:none;"></div>
+        <div id="queryResult"></div>
+      </div>
+    </section>
+
+    <section id="claim" class="tab">
+      <div class="card">
+        <h2>Claim Checker</h2>
+        <p>
+          This checks how a claim is covered by the stored news sources.
+        </p>
+
+        <label>Claim</label>
+        <textarea id="claimText" placeholder="Example: A major AI company released a new model this week."></textarea>
+
+        <button class="primary" onclick="checkClaim()">Check claim</button>
+
+        <div id="claimLoading" class="loading"></div>
+        <div id="claimError" class="error" style="display:none;"></div>
+        <div id="claimResult"></div>
+      </div>
+    </section>
+
+    <section id="pipeline" class="tab">
+      <h2>RAG Pipeline</h2>
+
+      <div class="pipeline">
+        <div class="step">
+          <div class="icon">📰</div>
+          <h3>1. News ingestion</h3>
+          <p>Articles are fetched from RSS feeds and NewsAPI.</p>
+        </div>
+
+        <div class="step">
+          <div class="icon">✂️</div>
+          <h3>2. Chunking</h3>
+          <p>Long articles are split into smaller pieces of text.</p>
+        </div>
+
+        <div class="step">
+          <div class="icon">🧬</div>
+          <h3>3. Embeddings</h3>
+          <p>Each chunk becomes a dense vector for semantic search.</p>
+        </div>
+
+        <div class="step">
+          <div class="icon">🔎</div>
+          <h3>4. Sparse vectors</h3>
+          <p>Keyword-style sparse vectors are also created.</p>
+        </div>
+
+        <div class="step">
+          <div class="icon">🗄️</div>
+          <h3>5. Qdrant</h3>
+          <p>Dense and sparse vectors are stored in a vector database.</p>
+        </div>
+
+        <div class="step">
+          <div class="icon">⚡</div>
+          <h3>6. Hybrid search</h3>
+          <p>The app combines semantic and keyword search.</p>
+        </div>
+
+        <div class="step">
+          <div class="icon">🏆</div>
+          <h3>7. Re-ranking</h3>
+          <p>A re-ranker sorts the retrieved chunks by relevance.</p>
+        </div>
+
+        <div class="step">
+          <div class="icon">✨</div>
+          <h3>8. Gemini answer</h3>
+          <p>Gemini generates an answer using retrieved context.</p>
+        </div>
+
+        <div class="step">
+          <div class="icon">✅</div>
+          <h3>9. Faithfulness check</h3>
+          <p>The app checks whether the answer is supported by the sources.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="admin" class="tab">
+      <div class="card">
+        <h2>Admin Panel</h2>
+        <p>
+          Use this section to manually run synchronization and inspect the vector database stats.
+        </p>
+
+        <button class="primary" onclick="runSync()">Run manual sync</button>
+        <button class="secondary" onclick="loadStatus()">Refresh stats</button>
+
+        <div id="syncLoading" class="loading"></div>
+        <div id="syncError" class="error" style="display:none;"></div>
+        <pre id="syncResult"></pre>
+
+        <h3>Useful URLs</h3>
+        <pre>FastAPI docs: http://localhost:8000/docs
+Frontend:     http://localhost:8000
+Qdrant:       http://localhost:6333</pre>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    function openTab(tabId) {
+      document.querySelectorAll(".tab").forEach(tab => tab.classList.remove("active"));
+      document.querySelectorAll(".tab-btn").forEach(btn => btn.classList.remove("active"));
+
+      document.getElementById(tabId).classList.add("active");
+      event.target.classList.add("active");
+    }
+
+    async function apiGet(path) {
+      const response = await fetch(path);
+      if (!response.ok) {
+        throw new Error(await response.text());
+      }
+      return await response.json();
+    }
+
+    async function apiPost(path, body) {
+      const response = await fetch(path, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(body)
+      });
+
+      if (!response.ok) {
+        throw new Error(await response.text());
+      }
+
+      return await response.json();
+    }
+
+    function escapeHtml(text) {
+      if (!text) return "";
+      return text
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;");
+    }
+
+    function faithPill(value) {
+      if (value === true) {
+        return '<span class="pill ok">Grounded / Faithful</span>';
+      }
+      if (value === false) {
+        return '<span class="pill bad">Not fully grounded</span>';
+      }
+      return '<span class="pill warn">Unknown</span>';
+    }
+
+    function renderSources(sources) {
+      if (!sources || sources.length === 0) {
+        return "<p>No sources returned.</p>";
+      }
+
+      return sources.map((source, index) => {
+        const title = escapeHtml(source.title || "Untitled");
+        const outlet = escapeHtml(source.source || "Unknown source");
+        const lang = escapeHtml(source.lang || "unknown");
+        const url = source.url || "#";
+
+        return `
+          <div class="source">
+            <strong>[${index + 1}] ${title}</strong><br>
+            <small>Source: ${outlet} | Language: ${lang}</small><br>
+            <a href="${url}" target="_blank">Open article</a>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function loadStatus() {
+      const backendStatus = document.getElementById("backendStatus");
+      const chunksCount = document.getElementById("chunksCount");
+      const statsJson = document.getElementById("statsJson");
+
+      try {
+        const health = await apiGet("/health");
+        backendStatus.innerText = "Online";
+
+        const stats = await apiGet("/stats");
+        chunksCount.innerText = stats.points_count ?? "N/A";
+        statsJson.innerText = JSON.stringify(stats, null, 2);
+      } catch (err) {
+        backendStatus.innerText = "Offline";
+        chunksCount.innerText = "N/A";
+        statsJson.innerText = String(err);
+      }
+    }
+
+    async function askQuestion() {
+      const queryText = document.getElementById("queryText").value.trim();
+      const lang = document.getElementById("lang").value || null;
+      const source = document.getElementById("source").value.trim() || null;
+      const topK = Number(document.getElementById("topK").value);
+      const useHyde = document.getElementById("useHyde").value === "true";
+
+      const loading = document.getElementById("queryLoading");
+      const error = document.getElementById("queryError");
+      const resultBox = document.getElementById("queryResult");
+
+      error.style.display = "none";
+      resultBox.innerHTML = "";
+
+      if (!queryText) {
+        error.style.display = "block";
+        error.innerText = "Please write a question first.";
+        return;
+      }
+
+      loading.innerText = "Searching Qdrant and generating answer...";
+
+      try {
+        const result = await apiPost("/query", {
+          query: queryText,
+          lang: lang,
+          source: source,
+          top_k: topK,
+          use_hyde: useHyde
+        });
+
+        loading.innerText = "";
+
+        resultBox.innerHTML = `
+          <h3>Answer</h3>
+          <div class="answer">${escapeHtml(result.answer || "No answer returned.")}</div>
+
+          <h3>Faithfulness</h3>
+          ${faithPill(result.faithful)}
+
+          <p><strong>Reason:</strong> ${escapeHtml(result.faith_reason || "No reason returned.")}</p>
+
+          <h3>Sources used</h3>
+          ${renderSources(result.sources)}
+        `;
+      } catch (err) {
+        loading.innerText = "";
+        error.style.display = "block";
+        error.innerText = String(err);
+      }
+    }
+
+    async function checkClaim() {
+      const claimText = document.getElementById("claimText").value.trim();
+
+      const loading = document.getElementById("claimLoading");
+      const error = document.getElementById("claimError");
+      const resultBox = document.getElementById("claimResult");
+
+      error.style.display = "none";
+      resultBox.innerHTML = "";
+
+      if (!claimText) {
+        error.style.display = "block";
+        error.innerText = "Please write a claim first.";
+        return;
+      }
+
+      loading.innerText = "Checking claim...";
+
+      try {
+        const result = await apiPost("/claim", {
+          claim: claimText
+        });
+
+        loading.innerText = "";
+
+        const english = result.english_coverage || {};
+        const romanian = result.romanian_coverage || {};
+
+        resultBox.innerHTML = `
+          <h3>Claim</h3>
+          <div class="answer">${escapeHtml(result.claim || claimText)}</div>
+
+          <div class="row">
+            <div>
+              <h3>English coverage</h3>
+              <div class="answer">${escapeHtml(english.answer || "No answer.")}</div>
+              ${faithPill(english.faithful)}
+            </div>
+
+            <div>
+              <h3>Romanian coverage</h3>
+              <div class="answer">${escapeHtml(romanian.answer || "No answer.")}</div>
+              ${faithPill(romanian.faithful)}
+            </div>
+          </div>
+        `;
+      } catch (err) {
+        loading.innerText = "";
+        error.style.display = "block";
+        error.innerText = String(err);
+      }
+    }
+
+    async function runSync() {
+      const loading = document.getElementById("syncLoading");
+      const error = document.getElementById("syncError");
+      const result = document.getElementById("syncResult");
+
+      error.style.display = "none";
+      result.innerText = "";
+      loading.innerText = "Running ingestion pipeline... This can take a while.";
+
+      try {
+        const data = await apiPost("/admin/sync", {});
+        loading.innerText = "";
+        result.innerText = JSON.stringify(data, null, 2);
+        loadStatus();
+      } catch (err) {
+        loading.innerText = "";
+        error.style.display = "block";
+        error.innerText = String(err);
+      }
+    }
+
+    loadStatus();
+  </script>
+</body>
+</html>
