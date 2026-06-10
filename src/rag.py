@@ -6,9 +6,12 @@ from .embedder import embed_single, make_sparse_vector
 from .vectorstore import hybrid_search
 import time
 from google.genai import errors
+import re
 
-client = genai.Client(api_key=GEMINI_API_KEY)
-
+client = genai.Client(
+    api_key=GEMINI_API_KEY,
+    http_options={"api_version": "v1beta"}
+)
 # Multilingual cross-encoder for re-ranking (supports EN + RO and many others)
 _reranker = None
 
@@ -33,21 +36,39 @@ def generate_hypothetical_answer(query: str) -> str:
     prompt = (
     "Write one short sentence (max 20 words) that would directly answer: "
     f"{query}")
-    try:
-        response = client.models.generate_content(
-            model="gemini-2.5-flash-lite",
-            contents=prompt,
-        )
-        # Handle different response structures
-        if hasattr(response, 'text'):
-            return response.text.strip()
-        elif hasattr(response, 'candidates') and response.candidates:
-            return response.candidates[0].content.parts[0].text.strip()
-        else:
-            return query  # graceful fallback
-    except Exception as e:
-        print(f"[rag] HyDE failed, falling back to raw query: {e}")
-        return query  # graceful fallback
+    
+    retries = 3
+    delay = 1
+    
+    for attempt in range(retries):
+        try:
+            response = client.models.generate_content(
+                model="gemini-2.5-flash-lite",
+                contents=prompt,
+            )
+            # Handle different response structures
+            if hasattr(response, 'text'):
+                return response.text.strip()
+            elif hasattr(response, 'candidates') and response.candidates:
+                return response.candidates[0].content.parts[0].text.strip()
+            else:
+                return query  # graceful fallback
+        except Exception as e:
+            error_str = str(e).lower()
+            is_rate_limit = (
+                "429" in str(e) or 
+                "quota" in error_str or 
+                "rate" in error_str or 
+                "too many requests" in error_str
+            )
+            
+            if is_rate_limit and attempt < retries - 1:
+                wait_time = delay * (2 ** attempt)
+                print(f"[rag] HyDE: Rate limit. Attempt {attempt + 1}/{retries}. Waiting {wait_time}s...")
+                time.sleep(wait_time)
+            else:
+                print(f"[rag] HyDE failed, falling back to raw query: {e}")
+                return query  # graceful fallback
 
 
 # ---------------------------------------------------------------------------
@@ -101,7 +122,7 @@ ANSWER:"""
 # Step 4 — Generate answer with Gemini
 # ---------------------------------------------------------------------------
 
-def generate_answer(prompt, retries=3, delay=5):
+def generate_answer(prompt, retries=5, delay=2):
     for attempt in range(retries):
         try:
             response = client.models.generate_content(
@@ -110,15 +131,22 @@ def generate_answer(prompt, retries=3, delay=5):
             )
             return response.text
             
-        except errors.ClientError as e:
-            # Check if it's a rate limit error
-            if e.code == 429:
-                print(f"Rate limit hit! Attempt {attempt + 1}/{retries}. Sleeping for {delay}s...")
-                time.sleep(delay)
-                # Double the wait time for the next attempt (exponential backoff)
-                delay *= 2 
+        except Exception as e:
+            error_str = str(e).lower()
+            # Check if it's a rate limit error (429 or "quota" or "rate")
+            is_rate_limit = (
+                "429" in str(e) or 
+                "quota" in error_str or 
+                "rate" in error_str or 
+                "too many requests" in error_str
+            )
+            
+            if is_rate_limit and attempt < retries - 1:
+                wait_time = delay * (2 ** attempt)  # Exponential backoff
+                print(f"[rag] Rate limit hit! Attempt {attempt + 1}/{retries}. Waiting {wait_time}s...")
+                time.sleep(wait_time)
             else:
-                # If it's a different error (400, 403, etc.), raise it immediately
+                # If it's not a rate limit or we're on the last attempt, raise it
                 raise e
                 
     # If we run out of retries, raise an exception that FastAPI can handle gracefully
@@ -148,26 +176,45 @@ Reply in this exact format:
 FAITHFUL: yes or no
 REASON: one sentence explanation"""
 
-    try:
-        response = client.models.generate_content(
-            model="gemini-2.5-flash-lite",
-            contents=prompt,
-        )
-        if hasattr(response, 'text'):
-            text = response.text.strip()
-        elif hasattr(response, 'candidates') and response.candidates:
-            text = response.candidates[0].content.parts[0].text.strip()
-        else:
-            text = ""
+    retries = 3
+    delay = 2
+    
+    for attempt in range(retries):
+        try:
+            response = client.models.generate_content(
+                model="gemini-2.5-flash-lite",
+                contents=prompt,
+            )
+            if hasattr(response, 'text'):
+                text = response.text.strip()
+            elif hasattr(response, 'candidates') and response.candidates:
+                text = response.candidates[0].content.parts[0].text.strip()
+            else:
+                text = ""
 
-        faithful = "FAITHFUL: yes" in text.lower()
-        reason_line = next((l for l in text.splitlines() if l.lower().startswith("reason:")), "")
-        reason = reason_line.split(":", 1)[-1].strip() if reason_line else ""
+            first_line = text.splitlines()[0].lower() if text else ""
+            faithful = "yes" in first_line
+            reason_line = next((l for l in text.splitlines() if l.lower().startswith("reason:")), "")
+            reason = reason_line.split(":", 1)[-1].strip() if reason_line else ""
 
-        return {"faithful": faithful, "reason": reason}
-    except Exception as e:
-        print(f"[rag] Faithfulness check failed: {e}")
-        return {"faithful": None, "reason": "check unavailable"}
+            return {"faithful": faithful, "reason": reason}
+            
+        except Exception as e:
+            error_str = str(e).lower()
+            is_rate_limit = (
+                "429" in str(e) or 
+                "quota" in error_str or 
+                "rate" in error_str or 
+                "too many requests" in error_str
+            )
+            
+            if is_rate_limit and attempt < retries - 1:
+                wait_time = delay * (2 ** attempt)
+                print(f"[rag] Faithfulness: Rate limit. Attempt {attempt + 1}/{retries}. Waiting {wait_time}s...")
+                time.sleep(wait_time)
+            else:
+                print(f"[rag] Faithfulness check failed: {e}")
+                return {"faithful": None, "reason": "check unavailable"}
 
 
 # ---------------------------------------------------------------------------
@@ -224,14 +271,27 @@ def ask(
     answer = generate_answer(prompt)
 
     # 6. Faithfulness
+    time.sleep(5)
     faith = check_faithfulness(answer, top_chunks)
+
+   
+    cited_indices = set(int(i) - 1 for i in re.findall(r'\[(\d+)\]', answer))
+
+    seen = set()
+    unique_sources = []
+    for i, c in enumerate(top_chunks):
+        if i in cited_indices and c["url"] not in seen:
+            seen.add(c["url"])
+            unique_sources.append({
+                "title": c["title"],
+                "url": c["url"],
+                "source": c["source"],
+                "lang": c["lang"]
+            })
 
     return {
         "answer":    answer,
-        "sources":   [
-            {"title": c["title"], "url": c["url"], "source": c["source"], "lang": c["lang"]}
-            for c in top_chunks
-        ],
+        "sources":   unique_sources,
         "faithful":  faith["faithful"],
         "faith_reason": faith["reason"],
         "hyde_used": use_hyde,
